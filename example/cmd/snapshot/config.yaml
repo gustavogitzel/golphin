@@ -1,0 +1,80 @@
+# Snapshot writer deployment config. Consumes event stream versions from Kafka,
+# snapshots the aggregate when the threshold is reached, and saves the snapshot
+# (the relay outbox middleware also writes it to snapshot_outbox). The
+# snapshot-relay deployment publishes those snapshots — so no direct publish
+# here.
+golphin:
+  postgres:
+    url: postgres://golphin:golphin@localhost:5432/golphin?sslmode=disable
+  event-store:
+    registry:
+      - id: primary
+        aggregate-types:
+          - order
+        serialization:
+          encoding: binary
+          provider: avro
+          schema-store:
+            validate-schema-on-init: true
+            r2dbc:
+              postgresql:
+                table-name: order_schema
+        persistence:
+          validate-schema-on-init: true
+          r2dbc:
+            postgresql:
+              table-name: order_event_stream
+  snapshot-store:
+    registry:
+      - id: primary
+        aggregate-types:
+          - order
+        serialization:
+          encoding: binary
+          provider: avro
+        persistence:
+          validate-schema-on-init: true
+          r2dbc:
+            postgresql:
+              table-name: order_snapshot
+  snapshotter:
+    thresholds:
+      - aggregate-type: order
+        threshold: 1
+  event-stream-bus:
+    enabled: true
+    messaging:
+      subscribers:
+        - config: kafka
+          endpoint: order.event-streams
+          error-handlers:
+            - action: publish
+              retries: 3
+              wait-before-retry:
+                strategy: fibonacci
+                initial-delay: 1s
+                max-delay: 30s
+              publish:
+                config: kafka
+                endpoint: order-event-streams-snapshot-dlq
+          workers: 1
+          poll-timeout: 1s
+          poll-size: 10
+          buffer-size: 10
+          max-concurrency: 1
+          commit-interval: 1s
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+      configs:
+        - name: kafka
+          kafka:
+            bootstrap-servers:
+              - localhost:9092
+            client-id: golphin
+            group-id: golphin
+  snapshot-relay:
+    enabled: true
+    workers: 1
+    batch-size: 100

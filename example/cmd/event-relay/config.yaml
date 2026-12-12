@@ -1,0 +1,58 @@
+# Event-relay deployment config. Reads event_outbox and publishes stream
+# versions (order.event-streams) and individual events (order.events) to Kafka.
+golphin:
+  postgres:
+    url: postgres://golphin:golphin@localhost:5432/golphin?sslmode=disable
+  event-store:
+    registry:
+      - id: primary
+        aggregate-types:
+          - order
+        serialization:
+          encoding: binary
+          provider: avro
+          schema-store:
+            validate-schema-on-init: true
+            r2dbc:
+              postgresql:
+                table-name: order_schema
+        persistence:
+          validate-schema-on-init: true
+          r2dbc:
+            postgresql:
+              table-name: order_event_stream
+  event-bus:
+    enabled: true
+    messaging:
+      publishers:
+        - config: kafka
+          endpoint: order.events
+          event-types:
+            - order.OrderCreated
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+  event-stream-bus:
+    enabled: true
+    messaging:
+      publishers:
+        - config: kafka
+          endpoint: order.event-streams
+          aggregate-types:
+            - order
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+      configs:
+        - name: kafka
+          kafka:
+            bootstrap-servers:
+              - localhost:9092
+            client-id: golphin
+            group-id: golphin
+  event-relay:
+    enabled: true
+    workers: 1
+    batch-size: 100

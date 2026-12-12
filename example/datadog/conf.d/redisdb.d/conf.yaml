@@ -1,0 +1,9 @@
+# Datadog Redis check: collects redis.* metrics (connections, memory, keyspace
+# hits/misses, command stats, ...) from the local Redis container.
+init_config:
+
+instances:
+  - host: redis
+    port: 6379
+    tags:
+      - "app:golphin"

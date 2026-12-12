@@ -1,0 +1,10 @@
+# Datadog log collection: tails the golphin deployments' JSON log files (written
+# by the apps on the host via observability.NewLogger) and forwards them to
+# Datadog. The host `logs/` directory is mounted at /var/log/golphin on the agent.
+logs:
+  - type: file
+    path: /var/log/golphin/*.log
+    service: golphin
+    source: golang
+    tags:
+      - "app:golphin"

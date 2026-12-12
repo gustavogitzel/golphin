@@ -1,0 +1,12 @@
+# Datadog PostgreSQL check: collects postgresql.* metrics (connections, locks,
+# table sizes, index stats, ...) from the local PostgreSQL container.
+init_config:
+
+instances:
+  - host: postgresql
+    port: 5432
+    username: golphin
+    password: golphin
+    dbname: golphin
+    tags:
+      - "app:golphin"

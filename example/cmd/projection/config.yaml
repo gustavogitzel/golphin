@@ -1,0 +1,26 @@
+# Projection deployment config. Minimal: it only needs PostgreSQL (for the
+# event stream source, the checkpoint store and the order_summary read model) and
+# the primary Avro event store (for deserializing the raw stream versions it
+# reads). No buses/messaging — the projection polls the event store directly.
+
+golphin:
+  postgres:
+    url: postgres://golphin:golphin@localhost:5432/golphin?sslmode=disable
+  event-store:
+    registry:
+      - id: primary
+        aggregate-types:
+          - order
+        serialization:
+          encoding: binary
+          provider: avro
+          schema-store:
+            validate-schema-on-init: true
+            r2dbc:
+              postgresql:
+                table-name: order_schema
+        persistence:
+          validate-schema-on-init: true
+          r2dbc:
+            postgresql:
+              table-name: order_event_stream

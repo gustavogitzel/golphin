@@ -1,0 +1,46 @@
+# Snapshot-relay deployment config. Reads snapshot_outbox and publishes
+# snapshots (order.snapshots) to Kafka.
+golphin:
+  postgres:
+    url: postgres://golphin:golphin@localhost:5432/golphin?sslmode=disable
+  snapshot-store:
+    registry:
+      - id: primary
+        aggregate-types:
+          - order
+        serialization:
+          encoding: binary
+          provider: avro
+          schema-store:
+            validate-schema-on-init: true
+            r2dbc:
+              postgresql:
+                table-name: order_schema
+        persistence:
+          validate-schema-on-init: true
+          r2dbc:
+            postgresql:
+              table-name: order_snapshot
+  snapshot-bus:
+    enabled: true
+    messaging:
+      publishers:
+        - config: kafka
+          endpoint: order.snapshots
+          aggregate-types:
+            - order
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+      configs:
+        - name: kafka
+          kafka:
+            bootstrap-servers:
+              - localhost:9092
+            client-id: golphin
+            group-id: golphin
+  snapshot-relay:
+    enabled: true
+    workers: 1
+    batch-size: 100

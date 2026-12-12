@@ -1,0 +1,71 @@
+# Internalizer configuration: consumes event stream versions from Kafka and
+# persists them to the event store, so it only needs the event store + the
+# event-stream-bus subscriber (no command/event/snapshot buses, no mutex, no
+# snapshot store).
+golphin:
+  postgres:
+    url: postgres://golphin:golphin@localhost:5432/golphin?sslmode=disable
+  event-store:
+    registry:
+      - id: primary
+        aggregate-types:
+          - order
+        serialization:
+          encoding: binary
+          provider: avro
+          schema-store:
+            validate-schema-on-init: true
+            r2dbc:
+              postgresql:
+                table-name: order_schema
+        persistence:
+          validate-schema-on-init: true
+          r2dbc:
+            postgresql:
+              table-name: order_event_stream
+  event-bus:
+    enabled: true
+    messaging:
+      publishers:
+        - config: kafka
+          endpoint: order.events.internalized
+          event-types:
+            - order.OrderCreated
+            - order.OrderPaid
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+  event-stream-bus:
+    enabled: true
+    messaging:
+      subscribers:
+        - config: kafka
+          endpoint: order.event-streams
+          error-handlers:
+            - action: publish
+              retries: 3
+              wait-before-retry:
+                strategy: fibonacci
+                initial-delay: 1s
+                max-delay: 30s
+              publish:
+                config: kafka
+                endpoint: order-event-streams-internalizer-dlq
+          workers: 1
+          poll-timeout: 1s
+          poll-size: 10
+          buffer-size: 10
+          max-concurrency: 1
+          commit-interval: 1s
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+      configs:
+        - name: kafka
+          kafka:
+            bootstrap-servers:
+              - localhost:9092
+            client-id: golphin-internalizer
+            group-id: golphin-internalizer

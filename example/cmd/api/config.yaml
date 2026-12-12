@@ -1,0 +1,199 @@
+# Example configuration consumed by the golphin bootstrap. The mains load this
+# file and pass it to app.NewBootstrap, which builds the Kafka wiring from the
+# named configs (aggregated across buses) and exposes the configured store
+# endpoints — instead of each main instantiating clients, validators and routes
+# by hand.
+#
+# Each bus carries a `messaging` section with
+# a `configs` list (the named messaging configs) and `publishers`/`subscribers`
+# that reference a config by name (`config: kafka`). The single `kafka` config is
+# declared once under command-bus and referenced by every publisher/subscriber
+# across all buses.
+golphin:
+  postgres:
+    url: postgres://golphin:golphin@localhost:5432/golphin?sslmode=disable
+  mutex:
+    client: redis
+    redis:
+      consistency-level: all
+      service-prefix: golphin
+      command-timeout: 1s
+      socket-timeout: 2s
+      addresses:
+        - localhost:6379
+  event-store:
+    registry:
+      - id: primary
+        aggregate-types:
+          - order
+        serialization:
+          encoding: binary
+          provider: avro
+          schema-store:
+            validate-schema-on-init: true
+            r2dbc:
+              postgresql:
+                table-name: order_schema
+        persistence:
+          validate-schema-on-init: true
+          r2dbc:
+            postgresql:
+              table-name: order_event_stream
+      - id: secondary
+        aggregate-types:
+          - order
+        serialization:
+          encoding: json
+          provider: jackson
+        persistence:
+          validate-schema-on-init: false
+          aws:
+            s3:
+              region: us-east-1
+              bucket-name: golphin-order-event-stream
+              key-prefix: events
+              endpoint-override: http://localhost:4566
+      - id: secondary-protobuf
+        aggregate-types:
+          - order
+        serialization:
+          encoding: binary
+          provider: protobuf
+        persistence:
+          validate-schema-on-init: false
+          aws:
+            s3:
+              region: us-east-1
+              bucket-name: golphin-order-event-stream-protobuf
+              key-prefix: events
+              endpoint-override: http://localhost:4566
+    endpoints:
+      - base-path: /orders
+        aggregate-type: order
+        serialization:
+          encoding: json
+          provider: jackson
+  snapshot-store:
+    registry:
+      - id: primary
+        aggregate-types:
+          - order
+        serialization:
+          encoding: binary
+          provider: avro
+        persistence:
+          validate-schema-on-init: true
+          r2dbc:
+            postgresql:
+              table-name: order_snapshot
+    endpoints:
+      - base-path: /orders
+        aggregate-type: order
+        serialization:
+          encoding: json
+          provider: jackson
+  command-bus:
+    enabled: true
+    messaging:
+      publishers:
+        - config: kafka
+          endpoint: order.commands
+          command-types:
+            - order.CreateOrderCommand
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+        - config: sqs
+          endpoint: http://localhost:4566/000000000000/order-commands-json
+          command-types:
+            - order.PayOrderCommand
+          serialization:
+            encoding: json
+            provider: jackson
+        - config: sqs
+          endpoint: http://localhost:4566/000000000000/order-commands-protobuf
+          command-types:
+            - order.CancelOrderCommand
+          serialization:
+            encoding: binary
+            provider: protobuf
+      subscribers:
+        - config: kafka
+          endpoint: order.commands
+          workers: 1
+          poll-timeout: 1s
+          poll-size: 10
+          buffer-size: 10
+          max-concurrency: 1
+          commit-interval: 1s
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+      configs:
+        - name: kafka
+          kafka:
+            bootstrap-servers:
+              - localhost:9092
+            client-id: golphin
+            group-id: golphin
+        - name: sqs
+          aws:
+            sqs:
+              region: us-east-1
+              endpoint-override: http://localhost:4566
+  event-bus:
+    enabled: true
+    in-memory:
+      dispatchers:
+        - event-types:
+            - order.OrderPaid
+    messaging:
+      publishers:
+        - config: kafka
+          endpoint: order.events
+          event-types:
+            - order.OrderCreated
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+      subscribers:
+        - config: kafka
+          endpoint: order.events
+          workers: 1
+          poll-timeout: 1s
+          poll-size: 10
+          buffer-size: 10
+          max-concurrency: 1
+          commit-interval: 1s
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+  event-stream-bus:
+    enabled: true
+    messaging:
+      publishers:
+        - config: kafka
+          endpoint: order.event-streams
+          aggregate-types:
+            - order
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4
+      subscribers:
+        - config: kafka
+          endpoint: order.event-streams
+          workers: 1
+          poll-timeout: 1s
+          poll-size: 10
+          buffer-size: 10
+          max-concurrency: 1
+          commit-interval: 1s
+          serialization:
+            encoding: binary
+            provider: avro
+            compress: lz4

@@ -1,0 +1,17 @@
+# Build artifacts
+/bin/
+example/bin/
+
+# Generated monitoring dashboards
+example/dashboards/
+
+# Local docker volumes
+example/.volumes/
+
+# Local app logs (collected by the Datadog agent)
+example/logs/
+example/.env
+
+# OS & IDE files
+.DS_Store
+.idea/
